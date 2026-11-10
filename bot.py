@@ -1,13 +1,13 @@
 """
-Voice agent using Pipecat + AssemblyAI Universal-3.6 Pro Realtime.
+Voice agent using Pipecat + AssemblyAI on both speech ends.
 
 Stack:
   Transport — Daily.co WebRTC
   STT       — AssemblyAI Universal-3.6 Pro Realtime (universal-3-6-pro)
   LLM       — OpenAI GPT-4o with streaming
-  TTS       — Cartesia Sonic
+  TTS       — AssemblyAI text-to-speech (assemblyai-tts-1, voice Kyla)
 
-Requires pipecat-ai 1.9.0+ for universal-3-6-pro.
+Requires pipecat-ai 1.15.0+ for AssemblyAITTSService.
 """
 
 import asyncio
@@ -20,17 +20,17 @@ from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import EndFrame, LLMRunFrame
 from pipecat.pipeline.pipeline import Pipeline
-from pipecat.pipeline.runner import PipelineRunner
-from pipecat.pipeline.task import PipelineParams, PipelineTask
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
 from pipecat.services.assemblyai.stt import AssemblyAISTTService
-from pipecat.services.cartesia.tts import CartesiaTTSService
+from pipecat.services.assemblyai.tts import AssemblyAITTSService
 from pipecat.services.openai.llm import OpenAILLMService
 from pipecat.transports.daily.transport import DailyParams, DailyTransport
+from pipecat.workers.runner import WorkerRunner
 
 from create_room import create_room
 
@@ -40,7 +40,7 @@ logger.remove(0)
 logger.add(sys.stderr, level="DEBUG")
 
 SYSTEM_PROMPT = """
-You are a friendly, helpful voice assistant powered by AssemblyAI Universal-3.6 Pro Realtime.
+You are a friendly, helpful voice assistant powered by AssemblyAI.
 Start the conversation with a short greeting.
 Keep responses under 2–3 sentences. Speak naturally — no markdown, no lists, no bullet points.
 """.strip()
@@ -70,12 +70,20 @@ async def main(room_url: str, token: str | None = None):
     )
 
     # ── LLM ────────────────────────────────────────────────────────────────
-    llm = OpenAILLMService(api_key=os.environ["OPENAI_API_KEY"], model="gpt-4o")
+    llm = OpenAILLMService(
+        api_key=os.environ["OPENAI_API_KEY"],
+        settings=OpenAILLMService.Settings(model="gpt-4o"),
+    )
 
-    # ── TTS ────────────────────────────────────────────────────────────────
-    tts = CartesiaTTSService(
-        api_key=os.environ["CARTESIA_API_KEY"],
-        voice_id="79a125e8-cd45-4c13-8a67-188112f4dd22",
+    # ── TTS: AssemblyAI text-to-speech ──────────────────────────────────────
+    # Name the voice explicitly: the plugin's own default voice differs from
+    # the API's, so an upgrade could otherwise change how the agent sounds.
+    tts = AssemblyAITTSService(
+        api_key=os.environ["ASSEMBLYAI_API_KEY"],
+        settings=AssemblyAITTSService.Settings(
+            model="assemblyai-tts-1",
+            voice="aai-kyla",  # Kyla, the voice used across the AssemblyAI docs
+        ),
     )
 
     # ── Conversation context ─────────────────────────────────────────────────
@@ -101,26 +109,29 @@ async def main(room_url: str, token: str | None = None):
         ]
     )
 
-    task = PipelineTask(pipeline, params=PipelineParams())
+    worker = PipelineWorker(pipeline, params=PipelineParams())
+    runner = WorkerRunner()
+    await runner.add_workers(worker)
 
     @transport.event_handler("on_first_participant_joined")
     async def on_first_participant_joined(transport, participant):
         logger.info(f"Participant joined: {participant['id']}")
         # Greet the user on connection
-        await task.queue_frames([LLMRunFrame()])
+        await worker.queue_frames([LLMRunFrame()])
 
     @transport.event_handler("on_participant_left")
     async def on_participant_left(transport, participant, reason):
-        await task.queue_frame(EndFrame())
+        await worker.queue_frame(EndFrame())
 
-    runner = PipelineRunner()
-    await runner.run(task)
+    await runner.run()
 
 
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Pipecat + AssemblyAI Universal-3.6 Pro Realtime voice agent")
+    parser = argparse.ArgumentParser(
+        description="Pipecat voice agent with AssemblyAI Universal-3.6 Pro Realtime and AssemblyAI TTS"
+    )
     parser.add_argument(
         "--url",
         default=None,

@@ -1,4 +1,4 @@
-pipecat-ai[assemblyai,openai,cartesia,daily,silero]>=1.9.0
+pipecat-ai[assemblyai,openai,daily,silero]>=1.15.0
 python-dotenv>=1.0
 loguru>=0.7
 requests>=2.31
