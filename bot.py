@@ -3,11 +3,12 @@ Voice agent using Pipecat + AssemblyAI on both speech ends.
 
 Stack:
   Transport — Daily.co WebRTC
-  STT       — AssemblyAI Universal-3.6 Pro Realtime (universal-3-6-pro)
+  STT       — AssemblyAI STT 3.7 Realtime Agent (assemblyai-stt-3-7-realtime-agent)
   LLM       — OpenAI GPT-4o with streaming
   TTS       — AssemblyAI text-to-speech (assemblyai-tts-1, voice Kyla)
 
-Requires pipecat-ai 1.15.0+ for AssemblyAITTSService.
+Requires a pipecat-ai release newer than 1.16.0, the first that treats
+assemblyai-stt-3-7-realtime-agent as a Universal-3 Pro family model.
 """
 
 import asyncio
@@ -59,11 +60,11 @@ async def main(room_url: str, token: str | None = None):
         ),
     )
 
-    # ── STT: AssemblyAI Universal-3.6 Pro Realtime ──────────────────────────
+    # ── STT: AssemblyAI STT 3.7 Realtime Agent ──────────────────────────────
     stt = AssemblyAISTTService(
         api_key=os.environ["ASSEMBLYAI_API_KEY"],
         settings=AssemblyAISTTService.Settings(
-            model="universal-3-6-pro",
+            model="assemblyai-stt-3-7-realtime-agent",
             min_turn_silence=100,
         ),
         vad_force_turn_endpoint=True,  # Pipecat mode (default): VAD + Smart Turn control turns
@@ -130,7 +131,7 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="Pipecat voice agent with AssemblyAI Universal-3.6 Pro Realtime and AssemblyAI TTS"
+        description="Pipecat voice agent with AssemblyAI STT 3.7 Realtime Agent and AssemblyAI TTS"
     )
     parser.add_argument(
         "--url",
