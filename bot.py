@@ -7,8 +7,9 @@ Stack:
   LLM       — OpenAI GPT-4o with streaming
   TTS       — AssemblyAI text-to-speech (assemblyai-tts-1, voice Kyla)
 
-Requires a pipecat-ai release newer than 1.16.0, the first that treats
-assemblyai-stt-3-7-realtime-agent as a Universal-3 Pro family model.
+Requires pipecat-ai 1.17.0 or newer, the first release that treats
+assemblyai-stt-3-7-realtime-agent as a Universal-3 Pro family model (and makes it
+the AssemblyAISTTService default).
 """
 
 import asyncio

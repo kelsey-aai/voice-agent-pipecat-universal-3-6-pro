@@ -10,7 +10,7 @@ AssemblyAI STT 3.7 Realtime Agent (`assemblyai-stt-3-7-realtime-agent`) is Assem
 
 The other end of the pipeline runs on AssemblyAI too. `AssemblyAITTSService` speaks with `assemblyai-tts-1` over a single WebSocket session for the whole call: it sends each sentence of the LLM's reply as its own request, cancels in-flight audio on barge-in without dropping the session, and uses per-word timings so an interrupted reply is saved to the LLM context only up to the word the user heard. AssemblyAI text-to-speech costs **$15 per 1M characters**.
 
-> **Pipecat version:** use the first `pipecat-ai` release after 1.16.0 (it includes pipecat-ai/pipecat#6752). On 1.16.0 the 3.7 model string is sent, but the service treats it as a legacy model and drops `agent_context`, `voice_focus`, `mode` and `language_codes`. Universal-3.6 Pro Realtime (`universal-3-6-pro`) is still fully supported if you need to pin it.
+> **Pipecat version:** use `pipecat-ai` 1.17.0 or newer. From 1.17.0, `assemblyai-stt-3-7-realtime-agent` is the default model for `AssemblyAISTTService`, and every Universal-3 Pro feature applies to it: built-in turn detection, prompting, `interruption_delay`, context carryover, `language_codes` and Voice Focus. On 1.16.0 the 3.7 model string is sent, but the service treats it as a legacy model and drops `agent_context`, `voice_focus`, `mode` and `language_codes`. Universal-3.6 Pro Realtime (`universal-3-6-pro`) is still supported if you need to pin it.
 
 ## Architecture
 
@@ -52,7 +52,7 @@ git clone https://github.com/kelsey-aai/voice-agent-pipecat-universal-3-6-pro.gi
 cd voice-agent-pipecat-universal-3-6-pro
 
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt   # needs the first pipecat-ai release after 1.16.0
+pip install -r requirements.txt   # needs pipecat-ai 1.17.0 or newer
 
 cp .env.example .env
 # Edit .env with your API keys
@@ -69,7 +69,7 @@ Open the printed room URL in your browser, allow microphone access, and speak af
 If your environment has an older Pipecat, upgrade before running:
 
 ```bash
-pip install -U "pipecat-ai[assemblyai,openai,daily,silero]>1.16.0"
+pip install -U "pipecat-ai[assemblyai,openai,daily,silero]>=1.17.0"
 ```
 
 ## STT 3.7 Realtime Agent settings
