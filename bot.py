@@ -5,7 +5,7 @@ Stack:
   Transport — Daily.co WebRTC
   STT       — AssemblyAI STT 3.7 Realtime Agent (assemblyai-stt-3-7-realtime-agent)
   LLM       — OpenAI GPT-4o with streaming
-  TTS       — AssemblyAI text-to-speech (assemblyai-tts-1, voice Kyla)
+  TTS       — AssemblyAI text-to-speech (assemblyai-tts-1-1, voice Kyla)
 
 Requires pipecat-ai 1.17.0 or newer, the first release that treats
 assemblyai-stt-3-7-realtime-agent as a Universal-3 Pro family model (and makes it
@@ -83,7 +83,7 @@ async def main(room_url: str, token: str | None = None):
     tts = AssemblyAITTSService(
         api_key=os.environ["ASSEMBLYAI_API_KEY"],
         settings=AssemblyAITTSService.Settings(
-            model="assemblyai-tts-1",
+            model="assemblyai-tts-1-1",
             voice="aai-kyla",  # Kyla, the voice used across the AssemblyAI docs
         ),
     )

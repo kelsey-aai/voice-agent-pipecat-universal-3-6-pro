@@ -8,7 +8,7 @@ Pipecat's modular pipeline design means you can swap any component without touch
 
 AssemblyAI STT 3.7 Realtime Agent (`assemblyai-stt-3-7-realtime-agent`) is AssemblyAI's speech-to-text model for voice agents: 32 languages with native code switching, keyterm prompting, context carryover and Voice Focus, at **$0.45/hr**. Against Universal-3.6 Pro Realtime, the previous model, it makes 80% fewer number errors on Voice Code Bench, drops 38% fewer short replies and has a 14% lower word error rate ([research post](https://www.assemblyai.com/blog/assemblyai-stt-3-7-realtime-agent-research)).
 
-The other end of the pipeline runs on AssemblyAI too. `AssemblyAITTSService` speaks with `assemblyai-tts-1` over a single WebSocket session for the whole call: it sends each sentence of the LLM's reply as its own request, cancels in-flight audio on barge-in without dropping the session, and uses per-word timings so an interrupted reply is saved to the LLM context only up to the word the user heard. AssemblyAI text-to-speech costs **$15 per 1M characters**.
+The other end of the pipeline runs on AssemblyAI too. `AssemblyAITTSService` speaks with AssemblyAI-TTS-1.1 (`assemblyai-tts-1-1`) over a single WebSocket session for the whole call: it sends each sentence of the LLM's reply as its own request, cancels in-flight audio on barge-in without dropping the session, and uses per-word timings so an interrupted reply is saved to the LLM context only up to the word the user heard. AssemblyAI text-to-speech costs **$15 per 1M characters**.
 
 > **Pipecat version:** use `pipecat-ai` 1.17.0 or newer. From 1.17.0, `assemblyai-stt-3-7-realtime-agent` is the default model for `AssemblyAISTTService`, and every Universal-3 Pro feature applies to it: built-in turn detection, prompting, `interruption_delay`, context carryover, `language_codes` and Voice Focus. On 1.16.0 the 3.7 model string is sent, but the service treats it as a legacy model and drops `agent_context`, `voice_focus`, `mode` and `language_codes`. Universal-3.6 Pro Realtime (`universal-3-6-pro`) is still supported if you need to pin it.
 
@@ -137,7 +137,7 @@ The TTS service in `bot.py` names its voice explicitly:
 tts = AssemblyAITTSService(
     api_key=os.environ["ASSEMBLYAI_API_KEY"],
     settings=AssemblyAITTSService.Settings(
-        model="assemblyai-tts-1",
+        model="assemblyai-tts-1-1",
         voice="aai-kyla",  # Kyla, the voice used across the AssemblyAI docs
     ),
 )
@@ -147,7 +147,7 @@ Set `voice` yourself: the plugin has a default voice of its own that differs fro
 
 ### Language
 
-`language` takes a Pipecat `Language`. The API doesn't detect language, so match it to what your LLM writes, and pick a voice recorded in that language. Six languages are supported: English, Spanish, German, French, Italian and Portuguese.
+`language` takes a Pipecat `Language`. The API doesn't detect language, so match it to what your LLM writes, and pick a voice recorded in that language. `assemblyai-tts-1-1` speaks 25 languages: English, Spanish, French, German, Italian, Portuguese, Japanese, Mandarin Chinese, Cantonese, Korean, Hindi, Arabic, Vietnamese, Swedish, Dutch, Russian, Danish, Norwegian, Romanian, Finnish, Urdu, Catalan, Hebrew, Turkish and Afrikaans.
 
 ```python
 from pipecat.transcriptions.language import Language
