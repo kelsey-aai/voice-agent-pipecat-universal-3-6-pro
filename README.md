@@ -193,7 +193,7 @@ See [How to build and deploy a voice agent using Pipecat and AssemblyAI](https:/
 
 ## Resources
 
-- [AssemblyAI Pipecat integration guide](https://www.assemblyai.com/docs/voice-agents/pipecat-universal-3-5-pro)
+- [AssemblyAI Pipecat integration guide](https://www.assemblyai.com/docs/voice-agents/pipecat)
 - [AssemblyAI TTS on Pipecat](https://www.assemblyai.com/docs/tts/pipecat)
 - [AssemblyAI TTS voices](https://www.assemblyai.com/docs/tts/voices)
 - [Pipecat's AssemblyAI TTS reference](https://docs.pipecat.ai/api-reference/server/services/tts/assemblyai)
