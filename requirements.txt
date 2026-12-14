@@ -1,7 +1,5 @@
-# AssemblyAI STT 3.7 Realtime Agent needs pipecat-ai 1.17.0 or newer (released Nov 22, 2026).
-# 1.17.0 treats assemblyai-stt-3-7-realtime-agent as a Universal-3 Pro family model and makes it
-# the AssemblyAISTTService default. On 1.16.0 the model string is sent, but the service treats it
-# as a legacy model and drops context carryover, Voice Focus and mode.
+# pipecat-ai 1.17.0 is the first release that recognizes assemblyai-stt-3-7-realtime-agent.
+# The assemblyai extra provides both AssemblyAISTTService and AssemblyAITTSService.
 pipecat-ai[assemblyai,openai,daily,silero]>=1.17.0
 python-dotenv>=1.0
 loguru>=0.7

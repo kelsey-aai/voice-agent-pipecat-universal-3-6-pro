@@ -1,15 +1,14 @@
+# bot.py
 """
 Voice agent using Pipecat + AssemblyAI on both speech ends.
 
 Stack:
   Transport — Daily.co WebRTC
-  STT       — AssemblyAI STT 3.7 Realtime Agent (assemblyai-stt-3-7-realtime-agent)
-  LLM       — OpenAI GPT-4o with streaming
-  TTS       — AssemblyAI text-to-speech (assemblyai-tts-1-1, voice Kyla)
+  STT       — AssemblyAI-STT-3.7-Realtime-Agent (assemblyai-stt-3-7-realtime-agent)
+  LLM       — OpenAI with streaming
+  TTS       — AssemblyAI-TTS-1.1 (assemblyai-tts-1-1, voice Kyla)
 
-Requires pipecat-ai 1.17.0 or newer, the first release that treats
-assemblyai-stt-3-7-realtime-agent as a Universal-3 Pro family model (and makes it
-the AssemblyAISTTService default).
+Requires pipecat-ai 1.17.0 or newer.
 """
 
 import asyncio
@@ -20,13 +19,16 @@ from dotenv import load_dotenv
 from loguru import logger
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import EndFrame, LLMRunFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
+    AssistantTurnStoppedMessage,
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
+    UserTurnStoppedMessage,
 )
 from pipecat.services.assemblyai.stt import AssemblyAISTTService
 from pipecat.services.assemblyai.tts import AssemblyAITTSService
@@ -34,22 +36,24 @@ from pipecat.services.openai.llm import OpenAILLMService
 from pipecat.transports.daily.transport import DailyParams, DailyTransport
 from pipecat.workers.runner import WorkerRunner
 
-from create_room import create_room
-
 load_dotenv()
 
 logger.remove(0)
 logger.add(sys.stderr, level="DEBUG")
 
 SYSTEM_PROMPT = """
-You are a friendly, helpful voice assistant powered by AssemblyAI.
+You are a friendly, helpful voice assistant.
 Start the conversation with a short greeting.
 Keep responses under 2–3 sentences. Speak naturally — no markdown, no lists, no bullet points.
 """.strip()
 
+# Silero (used for barge-in) should agree with AssemblyAI's own VAD on what
+# counts as speech, so both use the STT's default threshold.
+VAD_THRESHOLD = 0.2
+
 
 async def main(room_url: str, token: str | None = None):
-    # ── Transport ───────────────────────────────────────────────────────────
+    # Transport
     transport = DailyTransport(
         room_url,
         token,
@@ -61,44 +65,53 @@ async def main(room_url: str, token: str | None = None):
         ),
     )
 
-    # ── STT: AssemblyAI STT 3.7 Realtime Agent ──────────────────────────────
+    # STT: AssemblyAI-STT-3.7-Realtime-Agent
     stt = AssemblyAISTTService(
         api_key=os.environ["ASSEMBLYAI_API_KEY"],
+        # AssemblyAI decides when the user has finished speaking
+        vad_force_turn_endpoint=False,
         settings=AssemblyAISTTService.Settings(
             model="assemblyai-stt-3-7-realtime-agent",
-            min_turn_silence=100,
+            mode="balanced",
+            vad_threshold=VAD_THRESHOLD,
         ),
-        vad_force_turn_endpoint=True,  # Pipecat mode (default): VAD + Smart Turn control turns
     )
 
-    # ── LLM ────────────────────────────────────────────────────────────────
-    llm = OpenAILLMService(
-        api_key=os.environ["OPENAI_API_KEY"],
-        settings=OpenAILLMService.Settings(model="gpt-4o"),
-    )
+    # LLM
+    llm = OpenAILLMService(api_key=os.environ["OPENAI_API_KEY"])
 
-    # ── TTS: AssemblyAI text-to-speech ──────────────────────────────────────
-    # Name the voice explicitly: the plugin's own default voice differs from
-    # the API's, so an upgrade could otherwise change how the agent sounds.
+    # TTS: AssemblyAI-TTS-1.1
+    # Name the voice and model explicitly: the plugin's default voice differs
+    # from the API's default.
     tts = AssemblyAITTSService(
         api_key=os.environ["ASSEMBLYAI_API_KEY"],
         settings=AssemblyAITTSService.Settings(
             model="assemblyai-tts-1-1",
-            voice="aai-kyla",  # Kyla, the voice used across the AssemblyAI docs
+            voice="aai-kyla",
         ),
     )
 
-    # ── Conversation context ─────────────────────────────────────────────────
-    # The assistant aggregator at the end of the pipeline feeds each completed
-    # agent reply back to the model as conversation context automatically.
+    # Conversation context
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     context = LLMContext(messages)
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
-        user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()),
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(confidence=VAD_THRESHOLD))
+        ),
     )
 
-    # ── Pipeline ───────────────────────────────────────────────────────────
+    # Transcript logging
+    @user_aggregator.event_handler("on_user_turn_stopped")
+    async def on_user_turn_stopped(aggregator, strategy, message: UserTurnStoppedMessage):
+        logger.info(f"[user] {message.content}")
+
+    @assistant_aggregator.event_handler("on_assistant_turn_stopped")
+    async def on_assistant_turn_stopped(aggregator, message: AssistantTurnStoppedMessage):
+        if message.content:
+            logger.info(f"[assistant] {message.content}")
+
+    # Pipeline
     pipeline = Pipeline(
         [
             transport.input(),
@@ -107,7 +120,7 @@ async def main(room_url: str, token: str | None = None):
             llm,
             tts,
             transport.output(),
-            assistant_aggregator,  # feeds each agent reply back as conversation context
+            assistant_aggregator,
         ]
     )
 
@@ -118,7 +131,7 @@ async def main(room_url: str, token: str | None = None):
     @transport.event_handler("on_first_participant_joined")
     async def on_first_participant_joined(transport, participant):
         logger.info(f"Participant joined: {participant['id']}")
-        # Greet the user on connection
+        # Have the LLM greet the user
         await worker.queue_frames([LLMRunFrame()])
 
     @transport.event_handler("on_participant_left")
@@ -131,18 +144,9 @@ async def main(room_url: str, token: str | None = None):
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(
-        description="Pipecat voice agent with AssemblyAI STT 3.7 Realtime Agent and AssemblyAI TTS"
-    )
-    parser.add_argument(
-        "--url",
-        default=None,
-        help="Daily.co room URL (optional; a new room is created if omitted)",
-    )
+    parser = argparse.ArgumentParser(description="Pipecat voice agent")
+    parser.add_argument("--url", required=True, help="Daily.co room URL")
     parser.add_argument("--token", default=None, help="Daily.co meeting token (optional)")
     args = parser.parse_args()
 
-    room_url = args.url or create_room()
-    print(f"Open this room in your browser and start talking: {room_url}")
-
-    asyncio.run(main(room_url, args.token))
+    asyncio.run(main(args.url, args.token))

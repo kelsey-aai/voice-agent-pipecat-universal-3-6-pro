@@ -1,49 +1,55 @@
-# Pipecat voice agent with AssemblyAI: STT 3.7 Realtime Agent + TTS
+# Pipecat voice agent with AssemblyAI-STT-3.7-Realtime-Agent and AssemblyAI-TTS-1.1
 
-Build a real-time voice agent using **Pipecat**, the open-source Voice AI framework, and AssemblyAI on both speech ends: **AssemblyAI STT 3.7 Realtime Agent** for speech-to-text and **AssemblyAI text-to-speech** for the agent's voice.
+Companion code for [How to Build a Real-Time Voice Agent with Pipecat](https://hackernoon.com/how-to-build-a-real-time-voice-agent-with-pipecat).
 
-Pipecat's modular pipeline design means you can swap any component without touching the rest. AssemblyAI has first-party Pipecat services for both sides, `AssemblyAISTTService` and `AssemblyAITTSService`, so there's no manual WebSocket wiring, and one API key covers both.
+A real-time voice agent built with **Pipecat**, the open-source Voice AI framework created by Daily. AssemblyAI runs both speech ends: **AssemblyAI-STT-3.7-Realtime-Agent** (`assemblyai-stt-3-7-realtime-agent`) listens and decides when the user has finished speaking, and **AssemblyAI-TTS-1.1** (`assemblyai-tts-1-1`, voice `aai-kyla`) speaks the replies. An OpenAI model runs the conversation, and the agent joins a Daily WebRTC room.
 
-## Why AssemblyAI in Pipecat?
-
-AssemblyAI STT 3.7 Realtime Agent (`assemblyai-stt-3-7-realtime-agent`) is AssemblyAI's speech-to-text model for voice agents: 32 languages with native code switching, keyterm prompting, context carryover and Voice Focus, at **$0.45/hr**. Against Universal-3.6 Pro Realtime, the previous model, it makes 80% fewer number errors on Voice Code Bench, drops 38% fewer short replies and has a 14% lower word error rate ([research post](https://www.assemblyai.com/blog/assemblyai-stt-3-7-realtime-agent-research)).
-
-The other end of the pipeline runs on AssemblyAI too. `AssemblyAITTSService` speaks with AssemblyAI-TTS-1.1 (`assemblyai-tts-1-1`) over a single WebSocket session for the whole call: it sends each sentence of the LLM's reply as its own request, cancels in-flight audio on barge-in without dropping the session, and uses per-word timings so an interrupted reply is saved to the LLM context only up to the word the user heard. AssemblyAI text-to-speech costs **$15 per 1M characters**.
-
-> **Pipecat version:** use `pipecat-ai` 1.17.0 or newer. From 1.17.0, `assemblyai-stt-3-7-realtime-agent` is the default model for `AssemblyAISTTService`, and every Universal-3 Pro feature applies to it: built-in turn detection, prompting, `interruption_delay`, context carryover, `language_codes` and Voice Focus. On 1.16.0 the 3.7 model string is sent, but the service treats it as a legacy model and drops `agent_context`, `voice_focus`, `mode` and `language_codes`. Universal-3.6 Pro Realtime (`universal-3-6-pro`) is still supported if you need to pin it.
+> The repository name is historical. The code uses AssemblyAI-STT-3.7-Realtime-Agent.
 
 ## Architecture
 
 ```
 Daily.co WebRTC room
-       │ audio
-       ▼
-  Pipecat pipeline
-  ┌─────────────────────────────────────────────┐
-  │ transport.input()                           │
-  │      │                                      │
-  │ AssemblyAI STT 3.7 Realtime Agent (STT)     │
-  │      │ transcript + turn signal             │
-  │ user aggregator (context + VAD)             │
-  │      │                                      │
-  │ OpenAI GPT-4o (streaming)                   │
-  │      │ text chunks                          │
-  │ AssemblyAI text-to-speech (TTS)             │
-  │      │ audio                                │
-  │ transport.output()                          │
-  │      │                                      │
-  │ assistant aggregator (conversation context) │
-  └─────────────────────────────────────────────┘
+        │ audio
+        ▼
+Pipecat pipeline
+┌──────────────────────────────────────────────┐
+│ transport.input()                            │
+│      │                                       │
+│ AssemblyAI-STT-3.7-Realtime-Agent (STT)      │
+│      │ transcript + turn signal              │
+│ user context aggregator                      │
+│      │                                       │
+│ OpenAI LLM (streaming)                       │
+│      │ text chunks                           │
+│ AssemblyAI-TTS-1.1 (TTS)                     │
+│      │ audio                                 │
+│ transport.output()                           │
+│      │                                       │
+│ assistant context aggregator                 │
+└──────────────────────────────────────────────┘
 ```
 
-Conversation context is **automatic**: the `LLMContextAggregatorPair` assistant aggregator at the end of the pipeline feeds each completed agent reply back to the STT model as context for the next user turn.
+- **Turn detection:** AssemblyAI's built-in turn detection (`vad_force_turn_endpoint=False`, `mode="balanced"`). The model ends the turn when the transcript reads as complete, holds it open when the user stops mid-entity (a phone number, an email address), and forces it closed at `max_turn_silence`.
+- **Barge-in:** on by default through the STT service's `should_interrupt` argument. Silero VAD on the user aggregator uses the same threshold as AssemblyAI's VAD (`0.2`).
+- **Conversation context:** the assistant aggregator at the end of the pipeline feeds each completed agent reply back to the STT model, which helps on short answers such as "yes" or an email address.
+- **Transcript logging:** the aggregators' `on_user_turn_stopped` and `on_assistant_turn_stopped` events log each turn.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `bot.py` | The voice agent: Daily transport, AssemblyAI STT, OpenAI LLM, AssemblyAI TTS, transcript logging. |
+| `create_room.py` | Creates a Daily room that expires in one hour and prints its URL. |
+| `requirements.txt` | Pinned dependencies (`pipecat-ai>=1.17.0`). |
+| `.env.example` | The three API keys the bot reads. |
 
 ## Prerequisites
 
 - Python 3.11+
-- [AssemblyAI API key](https://www.assemblyai.com/dashboard/signup) (free account). It covers both speech-to-text and text-to-speech.
+- [AssemblyAI API key](https://www.assemblyai.com/dashboard/signup). One key covers speech-to-text and text-to-speech, and new accounts get $50 in free credits for both.
+- [Daily.co API key](https://dashboard.daily.co)
 - [OpenAI API key](https://platform.openai.com/api-keys)
-- [Daily.co API key](https://dashboard.daily.co) (the bot opens a Daily room for you to talk to it)
 
 ## Quick start
 
@@ -52,153 +58,93 @@ git clone https://github.com/kelsey-aai/voice-agent-pipecat-universal-3-6-pro.gi
 cd voice-agent-pipecat-universal-3-6-pro
 
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt   # needs pipecat-ai 1.17.0 or newer
+pip install -r requirements.txt
 
 cp .env.example .env
-# Edit .env with your API keys
+# Edit .env with your three API keys
 
-# Start the bot (creates a Daily.co room and prints its URL)
-python bot.py
+# Create a Daily room and copy the URL it prints
+python create_room.py
 
-# ...or join an existing room
-python bot.py --url https://your-name.daily.co/your-room
+# Start the bot in that room
+python bot.py --url https://your-subdomain.daily.co/some-room-name
 ```
 
-Open the printed room URL in your browser, allow microphone access, and speak after the greeting.
+Open the room URL in your browser, allow microphone access, and start talking. Use headphones so the agent doesn't hear its own voice.
 
-If your environment has an older Pipecat, upgrade before running:
+You need `pipecat-ai` 1.17.0 or newer: older versions don't recognize `assemblyai-stt-3-7-realtime-agent`. To upgrade an existing environment:
 
 ```bash
 pip install -U "pipecat-ai[assemblyai,openai,daily,silero]>=1.17.0"
 ```
 
-## STT 3.7 Realtime Agent settings
+## Tuning
 
-### Keyterm prompting
+### Turn detection
 
-Boost accuracy on domain-specific vocabulary — included at no extra cost, no restart required:
+`mode="balanced"` sets `min_turn_silence` (128 ms) and `max_turn_silence` (1280 ms) for you. The other presets are `"min_latency"` and `"max_accuracy"`. Set either value in `Settings` to override the preset. If your agent collects phone numbers or email addresses, raise `max_turn_silence` so a user who pauses mid-number isn't cut off. See [Turn detection](https://www.assemblyai.com/docs/streaming/turn-detection).
+
+### Domain vocabulary
 
 ```python
 stt = AssemblyAISTTService(
     api_key=os.environ["ASSEMBLYAI_API_KEY"],
     settings=AssemblyAISTTService.Settings(
         model="assemblyai-stt-3-7-realtime-agent",
-        keyterms_prompt=["AssemblyAI", "Pipecat", "YourBrandName"],
+        keyterms_prompt=["Kubernetes", "kubectl", "etcd", "kube-proxy"],
     ),
 )
 ```
 
-Essential for medical, legal, and financial applications where names and codes matter.
+Up to 100 terms per session, each up to 50 characters.
 
-### Conversation context (Context Carryover)
-
-The model keeps a short memory of the dialog and transcribes each user turn in the context of what your agent just said. After your agent asks *"What's your email address?"*, it can produce `user@assemblyai.com` instead of `user at assemblyai dot com`.
-
-**In Pipecat this is automatic** — as long as your pipeline includes the `assistant_aggregator` from `LLMContextAggregatorPair`, the plugin feeds each completed agent reply to the model as `agent_context`. To seed context for the very first user reply, set `agent_context` at construction time:
-
-```python
-settings=AssemblyAISTTService.Settings(
-    model="assemblyai-stt-3-7-realtime-agent",
-    agent_context="Hi! Thanks for calling Acme. What's the email on your account?",
-)
-```
-
-### Voice Focus (noisy audio)
-
-Server-side noise suppression that isolates the primary voice and suppresses background audio before it reaches the model. Available on the Agent model. Use it instead of client-side noise cancellation:
-
-```python
-settings=AssemblyAISTTService.Settings(
-    model="assemblyai-stt-3-7-realtime-agent",
-    voice_focus="far-field",   # "near-field" for close-talking mics
-)
-```
-
-### Multilingual support
-
-The model code-switches natively across 32 languages, including mid-sentence switches, with no setting required. To steer toward known languages, pass up to 10 Pipecat `Language` values in `language_codes`, for example `language_codes=[Language.EN, Language.ES]`.
-
-### Speaker labels (optional)
-
-For multi-party conversations, enable per-turn speaker labels:
+### Multiple speakers
 
 ```python
 settings=AssemblyAISTTService.Settings(
     model="assemblyai-stt-3-7-realtime-agent",
     speaker_labels=True,
+    max_speakers=2,
 )
 ```
 
-## AssemblyAI text-to-speech
+Final transcripts carry a speaker label (A, B, and so on). Add `speaker_format="[{speaker}] {text}"` to write the label into the text the LLM sees.
 
-The TTS service in `bot.py` names its voice explicitly:
+### Languages
+
+AssemblyAI-STT-3.7-Realtime-Agent supports [32 languages](https://www.assemblyai.com/docs/streaming/multilingual-transcription) and switches between them within a session with no configuration. Set `language_codes` (for example `["en", "es"]`) to steer it toward the languages your users speak. For the agent's replies, set `language` on the TTS service to the language your LLM writes in.
+
+### Voice
+
+`bot.py` names the voice and model explicitly, because the Pipecat plugin's default voice differs from the API's default. `voice` takes an AssemblyAI library slug such as `aai-kyla` or the slug of a [cloned voice](https://www.assemblyai.com/docs/tts/cloned-voices).
+
+### Run the LLM on your AssemblyAI key
+
+Point `OpenAILLMService` at AssemblyAI's [LLM Gateway](https://www.assemblyai.com/docs/llm-gateway/quickstart), which speaks the OpenAI Chat Completions API:
 
 ```python
-tts = AssemblyAITTSService(
+llm = OpenAILLMService(
     api_key=os.environ["ASSEMBLYAI_API_KEY"],
-    settings=AssemblyAITTSService.Settings(
-        model="assemblyai-tts-1-1",
-        voice="aai-kyla",  # Kyla, the voice used across the AssemblyAI docs
-    ),
+    base_url="https://llm-gateway.assemblyai.com/v1",
+    settings=OpenAILLMService.Settings(model="gemma-4-31b"),
 )
 ```
 
-Set `voice` yourself: the plugin has a default voice of its own that differs from the API's, so leaving it out means an upgrade could change how your agent sounds. `voice` takes an AssemblyAI library slug such as `aai-kyla`, a voice ID from the [voice catalog](https://www.assemblyai.com/dashboard/text-to-speech/voices) in the AssemblyAI dashboard, or the slug of one of your cloned voices.
+LLM Gateway is paid: the free credits cover speech-to-text and text-to-speech, not LLM Gateway usage.
 
-### Language
+## Rate limits
 
-`language` takes a Pipecat `Language`. The API doesn't detect language, so match it to what your LLM writes, and pick a voice recorded in that language. `assemblyai-tts-1-1` speaks 25 languages: English, Spanish, French, German, Italian, Portuguese, Japanese, Mandarin Chinese, Cantonese, Korean, Hindi, Arabic, Vietnamese, Swedish, Dutch, Russian, Danish, Norwegian, Romanian, Finnish, Urdu, Catalan, Hebrew, Turkish and Afrikaans.
+Concurrency is unlimited, but AssemblyAI limits how many new streaming sessions an account can open per minute: 5 per minute on a free account and 200 per minute on a paid account. Each call to this bot opens one speech-to-text session and one text-to-speech session. See [Rate limits](https://www.assemblyai.com/docs/streaming/rate-limits).
 
-```python
-from pipecat.transcriptions.language import Language
+## Deploying
 
-tts = AssemblyAITTSService(
-    api_key=os.environ["ASSEMBLYAI_API_KEY"],
-    settings=AssemblyAITTSService.Settings(
-        voice="aai-constanza",  # Constanza, a Mexican Spanish voice
-        language=Language.ES,
-    ),
-)
-```
-
-Changing `voice`, `language` or `model` mid-call reconnects the session.
-
-### EU data residency and telephony
-
-To keep text and audio in the EU, construct the service with `url="wss://tts.eu.assemblyai.com/v1/ws"`. A cloned voice only works in the data zone it was created in.
-
-`sample_rate` defaults to the pipeline's output rate, so a phone pipeline running at 8 kHz gets 8 kHz audio without extra settings. The service accepts 8000, 16000, 22050, 24000, 44100 and 48000 Hz.
-
-### One key for STT, LLM and TTS
-
-Point `OpenAILLMService` at [LLM Gateway](https://www.assemblyai.com/products/llm-gateway) (`base_url="https://llm-gateway.assemblyai.com/v1"`, with your AssemblyAI key as `api_key`), and all three models run on one key and one bill.
-
-## Tuning turn detection
-
-In Pipecat mode (`vad_force_turn_endpoint=True`, the default), Pipecat's VAD + Smart Turn analyzer decide when the user is done, and `max_turn_silence` is auto-synced to `min_turn_silence`. Start with the `mode` preset and fine-tune from there:
-
-```python
-settings=AssemblyAISTTService.Settings(
-    model="assemblyai-stt-3-7-realtime-agent",
-    mode="balanced",       # "min_latency" · "balanced" · "max_accuracy"
-    min_turn_silence=100,  # raise to 200–500 if entities split across turns
-)
-```
-
-To let AssemblyAI's own turn detection control turn endings instead, set `vad_force_turn_endpoint=False` — then `max_turn_silence` is respected independently.
-
-## Deploy to Pipecat Cloud
-
-See [How to build and deploy a voice agent using Pipecat and AssemblyAI](https://www.assemblyai.com/blog/building-a-voice-agent-with-pipecat) for the Pipecat Cloud steps, including the ARM64 image requirement.
+For Pipecat Cloud, restructure `bot.py` around a `bot(runner_args)` entry point and add a Dockerfile, then deploy with the Pipecat CLI. The [Pipecat quickstart](https://docs.pipecat.ai/pipecat/get-started/quickstart) shows the layout. Self-hosted, the bot is a standard Python process that needs network egress to Daily, AssemblyAI and OpenAI.
 
 ## Resources
 
-- [AssemblyAI Pipecat integration guide](https://www.assemblyai.com/docs/voice-agents/pipecat)
-- [AssemblyAI TTS on Pipecat](https://www.assemblyai.com/docs/tts/pipecat)
-- [AssemblyAI TTS voices](https://www.assemblyai.com/docs/tts/voices)
-- [Pipecat's AssemblyAI TTS reference](https://docs.pipecat.ai/api-reference/server/services/tts/assemblyai)
-- [Pipecat docs](https://docs.pipecat.ai)
+- [AssemblyAI-STT-3.7-Realtime-Agent on Pipecat](https://www.assemblyai.com/docs/voice-agents/pipecat)
+- [AssemblyAI Streaming TTS on Pipecat](https://www.assemblyai.com/docs/tts/pipecat)
+- [AssemblyAI-STT-3.7-Realtime-Agent research](https://www.assemblyai.com/blog/assemblyai-stt-3-7-realtime-agent-research)
+- [Pipecat documentation](https://docs.pipecat.ai)
 - [Pipecat GitHub](https://github.com/pipecat-ai/pipecat)
-
-
-Companion repo for [Pipecat voice agent with AssemblyAI](https://www.assemblyai.com/blog/pipecat-voice-agent-with-assemblyai).
+- [Daily.co documentation](https://docs.daily.co)
